@@ -534,7 +534,12 @@ function renderBanter(){
 }
 renderRules();renderDraft();renderBanter();render();
 // ---- Trade machine: what-if only, nothing here changes the real squads ----
-let TR={who:SQUADS[0].n,out:null,swaps:[],kind:"P",own:"free",pos:"All",q:"",min:true,sort:"gain",dir:-1,all:false};
+// Anyone whose SQUADS entry differs from the DRAFT has used his one trade and drops off this tab (name and squad) automatically.
+// Add a name here to take someone off before his squad has been updated.
+const TRADED=[];
+const hasTraded=SQUADS.filter(d=>TRADED.includes(d.n)||DRAFT.some(x=>x[1]===d.n&&!d.t.some(t=>t[0]===x[3])&&!d.p.some(p=>p[1]===x[3]))).map(d=>d.n);
+const TRADERS=SQUADS.map(d=>d.n).filter(n=>!hasTraded.includes(n));
+let TR={who:TRADERS[0],out:null,swaps:[],kind:"P",own:"free",pos:"All",q:"",min:true,sort:"gain",dir:-1,all:false};
 const TRADE_END=new Date("2026-12-24T23:59:59+13:00");
 const cloneSquads=Q=>Q.map(d=>({...d,t:d.t.map(t=>[...t]),p:d.p.map(p=>[...p])}));
 const isTeam=x=>!!NBA[x];
@@ -553,7 +558,7 @@ const origP={};SQUADS.forEach(d=>d.p.forEach(p=>origP[p[1]]=p));
 const poolTeam=n=>(LIVE&&LIVE.players&&LIVE.players[n]||{}).team||(POOL.p[n]||[])[0]||(origP[n]||[])[2]||"";
 const fallback=n=>origP[n]?origP[n].slice(4):[0,0,0,0,0];
 function validSwap(Q,s){
-  if(!s||isTeam(s.out)!==isTeam(s.in)||s.who===ownerOf(Q,s.in)||ownerOf(Q,s.out)!==s.who)return false;
+  if(!s||isTeam(s.out)!==isTeam(s.in)||s.who===ownerOf(Q,s.in)||ownerOf(Q,s.out)!==s.who||hasTraded.includes(s.who)||hasTraded.includes(ownerOf(Q,s.in)))return false;
   return isTeam(s.in)||!!POOL.p[s.in]||!!origP[s.in];
 }
 function score(Q){
@@ -575,15 +580,13 @@ function loadTradeLink(){
   }catch(_){}
 }
 function renderTrade(){
+  if(!TRADERS.length){document.getElementById("trade").innerHTML=`<h2>Trade machine</h2><p class="note">Everyone has used his trade.</p>`;return;}
   const Q=simSquads(),base=score(SQUADS),cur=score(Q),me=Q.find(d=>d.n===TR.who);
   if(TR.out&&ownerOf(Q,TR.out)!==TR.who)TR.out=null;
   const $=id=>document.getElementById(id);
-  // who has already traded: their squad differs from the draft
-  const used=SQUADS.map(d=>{const had=DRAFT.filter(x=>x[1]===d.n).map(x=>x[3]),has=[...d.t.map(t=>t[0]),...d.p.map(p=>p[1])];
-    const o=had.filter(x=>!has.includes(x)),i=has.filter(x=>!had.includes(x));return o.length?`${d.n} has already used his trade (${o.map(label).join(", ")} for ${i.map(label).join(", ")}).`:"";}).filter(Boolean).join(" ");
-  $("tradeNote").textContent=`Try a trade and see what it does to the ladder. Nothing here changes the real squads. ${new Date()>TRADE_END?"The trade deadline has passed.":"One trade each, by 24 December, 11:59pm NZT."} ${used}`;
+  $("tradeNote").textContent=`Try a trade and see what it does to the ladder. Nothing here changes the real squads. ${new Date()>TRADE_END?"The trade deadline has passed.":"One trade each, by 24 December, 11:59pm NZT."}${hasTraded.length?" Anyone who has used his trade is off the list, along with his squad.":""}`;
   // step 1
-  $("trWho").innerHTML=SQUADS.map(d=>`<button type="button" data-v="${d.n}" aria-pressed="${d.n===TR.who}">${d.n}</button>`).join("");
+  $("trWho").innerHTML=TRADERS.map(n=>`<button type="button" data-v="${n}" aria-pressed="${n===TR.who}">${n}</button>`).join("");
   $("trWho").querySelectorAll("button").forEach(b=>b.onclick=()=>{TR.who=b.dataset.v;TR.out=null;TR.all=false;renderTrade();});
   // step 2
   const ab=(x,tag,stat)=>`<button type="button" class="asset" data-v="${esc(x)}" aria-pressed="${x===TR.out}"><i>${tag}</i><b>${esc(isTeam(x)?nick(x):x)}</b><small>${stat}</small></button>`;
@@ -631,7 +634,7 @@ function drawTradeTable(Q,cur){
   const T=TR.kind==="T",norm=s=>s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase(),q=norm(TR.q.trim());
   let L=T?Object.keys(NBA).map(a=>{const r=teamRec(a);return {id:a,name:NBA[a][0],sub:a,w:r.w,l:r.l,last:NBA[a][1],mi:(r.w+r.l?r.w/(r.w+r.l):0)-NBA[a][1]/82,cup:CUP[r.cup]||0};})
     :[...new Set([...Object.keys(POOL.p),...Object.keys(origP)])].map(n=>{const o=origP[n],l=playerLine(o||["",n,poolTeam(n),0,0,0,0,0,0]);const pos=(POOL.p[n]||[])[1]||"";return {id:n,name:n,sub:`${poolTeam(n)}${pos?" · "+pos:""}`,pos,gp:l.gp||0,pts:l.pts,reb:l.reb,ast:l.ast,stl:l.stl,blk:l.blk};});
-  L=L.filter(x=>{const o=owner[x.id];if(TR.own==="free"&&o)return false;if(TR.own==="taken"&&!o)return false;
+  L=L.filter(x=>{const o=owner[x.id];if(hasTraded.includes(o))return false;if(TR.own==="free"&&o)return false;if(TR.own==="taken"&&!o)return false;
     if(q&&!norm(x.name+" "+x.sub).includes(q))return false;
     if(!T){if(TR.pos!=="All"&&x.pos!==TR.pos)return false;if(TR.min&&!o&&x.gp<10)return false;}return true;});
   L.forEach(x=>{const o=owner[x.id];x.own=o||"";x.gain=TR.out&&o!==TR.who?score(applySwap(Q,TR.who,TR.out,x.id)).S[TR.who].total-cur.S[TR.who].total:null;});
